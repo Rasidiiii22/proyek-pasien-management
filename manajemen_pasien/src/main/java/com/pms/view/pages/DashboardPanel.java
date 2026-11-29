@@ -5,14 +5,13 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
-import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.FontMetrics;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
-import java.awt.Graphics;
-import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.text.NumberFormat;
 import java.time.LocalDate;
@@ -137,24 +136,10 @@ public class DashboardPanel extends JPanel {
 
     /** Data contoh sesuai desain. TODO: ganti dengan data dari JadwalService, DokterService, dan SifDokterService. */
     private void muatDataContoh() {
-        setStatistik(1250, 35, 48, 12);
-
-        List<String[]> jadwal = new ArrayList<>();
-        jadwal.add(new String[] { "Andi Pratama", "dr. Maya Putri", "08.00", "Konsultasi Umum", "Selesai" });
-        jadwal.add(new String[] { "Siti Rahmawati", "dr. Budi Santoso", "08.30", "Pemeriksaan Jantung", "Berlangsung" });
-        jadwal.add(new String[] { "Muhammad Rizki", "dr. Maya Putri", "09.00", "Kontrol Rutin", "Menunggu" });
-        jadwal.add(new String[] { "Dewi Lestari", "dr. Rina Wulandari", "09.30", "Konsultasi Anak", "Menunggu" });
-        jadwal.add(new String[] { "Ahmad Fauzi", "dr. Aditya Wijaya", "10.00", "Pemeriksaan Saraf", "Menunggu" });
-        setJadwalHariIni(jadwal, 48);
-
-        List<String[]> dokter = new ArrayList<>();
-        dokter.add(new String[] { "dr. Maya Putri", "Dokter Umum", "07.00–14.00 WITA" });
-        dokter.add(new String[] { "dr. Budi Santoso", "Spesialis Jantung", "07.00–14.00 WITA" });
-        dokter.add(new String[] { "dr. Rina Wulandari", "Spesialis Anak", "07.00–14.00 WITA" });
-        dokter.add(new String[] { "dr. Aditya Wijaya", "Spesialis Saraf", "07.00–14.00 WITA" });
-        setDokterBertugas(dokter, 12);
+        setStatistik(0, 0, 0, 0);
+        setJadwalHariIni(new ArrayList<>(), 0);
+        setDokterBertugas(new ArrayList<>(), 0);
     }
-
     // ------------------------------------------------------------------
     // Bagian atas: judul + tanggal
     // ------------------------------------------------------------------
