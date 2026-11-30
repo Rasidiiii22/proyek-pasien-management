@@ -18,6 +18,6 @@ public class Main {
                 // pakai tampilan bawaan Java jika gagal
             }
             new LoginFrame().setVisible(true);
-        });
+        }); 
     }
 }
