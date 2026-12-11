@@ -134,7 +134,7 @@ public class DashboardPanel extends JPanel {
         dokterBody.repaint();
     }
 
-    /** Data contoh sesuai desain. TODO: ganti dengan data dari JadwalService, DokterService, dan SifDokterService. */
+    /** Kondisi awal sebelum data PostgreSQL selesai dimuat. */
     private void muatDataContoh() {
         setStatistik(0, 0, 0, 0);
         setJadwalHariIni(new ArrayList<>(), 0);

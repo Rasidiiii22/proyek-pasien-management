@@ -9,6 +9,7 @@ import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.util.List;
+import java.util.function.Consumer;
 
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
@@ -40,6 +41,7 @@ public class DataTable extends JPanel {
     private final double[] weights;
     private final int statusColumn;
     private final Listener listener;
+    private Consumer<String[]> onOpenDetails;
     private final ScrollBody body = new ScrollBody();
     private boolean readOnly;
     private JPanel header;
@@ -103,6 +105,11 @@ public class DataTable extends JPanel {
         repaint();
     }
 
+    public void setOnOpenDetails(Consumer<String[]> action) {
+        onOpenDetails = action;
+        setRows(rowsTerakhir);
+    }
+
     private boolean punyaAksi() {
         return listener != null && !readOnly;
     }
@@ -129,7 +136,15 @@ public class DataTable extends JPanel {
 
         for (int i = 0; i < columns.length; i++) {
             String nilai = data[i];
-            if (i == statusColumn) {
+            if (i == 0 && onOpenDetails != null) {
+                javax.swing.JButton details = Ui.linkButton(nilai, Theme.PRIMARY);
+                details.setHorizontalAlignment(SwingConstants.LEFT);
+                details.setFocusPainted(true);
+                details.setToolTipText("Lihat detail riwayat pasien");
+                details.getAccessibleContext().setAccessibleName("Lihat detail " + nilai);
+                details.addActionListener(e -> onOpenDetails.accept(data));
+                cells[i + 1] = details;
+            } else if (i == statusColumn) {
                 cells[i + 1] = new Ui.Badge(nilai);
             } else {
                 // Kolom pertama dicetak tebal sebagai "judul" baris

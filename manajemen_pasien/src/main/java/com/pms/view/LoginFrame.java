@@ -22,6 +22,11 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Path2D;
+import java.sql.SQLException;
+import java.sql.SQLNonTransientConnectionException;
+import java.util.Arrays;
+import java.util.Optional;
+import java.util.concurrent.ExecutionException;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -33,8 +38,12 @@ import javax.swing.JPasswordField;
 import javax.swing.JTextField;
 import javax.swing.JToggleButton;
 import javax.swing.SwingConstants;
+import javax.swing.SwingWorker;
 import javax.swing.text.JTextComponent;
 
+import com.pms.model.User;
+import com.pms.service.AuthService;
+import com.pms.util.SessionManager;
 import com.pms.view.components.Icons;
 import com.pms.view.components.Icons.Kind;
 import com.pms.view.components.RoundedPanel;
@@ -53,6 +62,7 @@ public class LoginFrame extends JFrame {
     private final HintPasswordField passwordField = new HintPasswordField("Masukkan password");
     private final JLabel errorLabel = Theme.label(" ", Font.PLAIN, 12, Theme.ERROR);
     private final PrimaryButton loginButton = new PrimaryButton("Login");
+    private final AuthService authService = new AuthService();
 
     private RoleCard perawatCard;
     private RoleCard dokterCard;
@@ -81,22 +91,84 @@ public class LoginFrame extends JFrame {
 
     private void doLogin() {
         String username = usernameField.getText().trim();
-        String password = new String(passwordField.getPassword());
+        char[] password = passwordField.getPassword();
 
-        if (username.isEmpty() || password.isEmpty()) {
+        if (username.isEmpty() || password.length == 0) {
+            Arrays.fill(password, '\0');
             errorLabel.setText("Username dan password wajib diisi.");
             return;
         }
 
-        // TODO: ganti dengan pengecekan ke database, misalnya
-        // AuthService.login(username, password, selectedRole), lalu simpan
-        // user yang berhasil login ke SessionManager.
-        // Untuk sementara semua login yang terisi dianggap berhasil.
-        new DashboardFrame().setVisible(true);
-        dispose();
+        String role = selectedRole;
+        loginButton.setEnabled(false);
+        usernameField.setEnabled(false);
+        passwordField.setEnabled(false);
+        errorLabel.setText("Memeriksa akun...");
+        new SwingWorker<Optional<User>, Void>() {
+            @Override
+            protected Optional<User> doInBackground() throws Exception {
+                try {
+                    return authService.login(username, password, role);
+                } finally {
+                    Arrays.fill(password, '\0');
+                }
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    Optional<User> user = get();
+                    if (user.isPresent()) {
+                        SessionManager.start(user.get());
+                        new DashboardFrame().setVisible(true);
+                        dispose();
+                    } else {
+                        errorLabel.setText("Username, password, atau role salah.");
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    errorLabel.setText("Pemeriksaan akun terhenti.");
+                } catch (ExecutionException e) {
+                    errorLabel.setText(loginError(e.getCause()));
+                } finally {
+                    passwordField.setText("");
+                    usernameField.setEnabled(true);
+                    passwordField.setEnabled(true);
+                    loginButton.setEnabled(true);
+                }
+            }
+        }.execute();
+    }
+
+    private static String loginError(Throwable cause) {
+        if (cause instanceof SQLNonTransientConnectionException && ((SQLException) cause).getSQLState() == null) {
+            return cause.getMessage();
+        }
+        if (cause instanceof SQLException) {
+            String state = ((SQLException) cause).getSQLState();
+            if ("28P01".equals(state) || "28000".equals(state)) {
+                return "PostgreSQL menolak login. Periksa PMS_DB_USER dan PMS_DB_PASSWORD.";
+            }
+            if ("3D000".equals(state)) {
+                return "Nama database pada PMS_DB_URL tidak ditemukan.";
+            }
+            if ("42P01".equals(state)) {
+                return "Tabel users tidak ditemukan di database yang dipilih.";
+            }
+            if ("42501".equals(state)) {
+                return "Pengguna PostgreSQL tidak punya izin membaca tabel users.";
+            }
+            if (state != null && state.startsWith("08")) {
+                return "Koneksi gagal. Periksa alamat PostgreSQL dan driver JDBC.";
+            }
+        }
+        return "Gagal memeriksa akun. Periksa konfigurasi database.";
     }
 
     private void selectRole(String role) {
+        if (!loginButton.isEnabled()) {
+            return;
+        }
         selectedRole = role;
         perawatCard.setSelected(ROLE_PERAWAT.equals(role));
         dokterCard.setSelected(ROLE_DOKTER.equals(role));

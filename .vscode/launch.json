@@ -1,0 +1,16 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "Manajemen Pasien",
+      "request": "launch",
+      "mainClass": "com.pms.Main",
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "PMS_DB_URL": "jdbc:postgresql://localhost:5432/db_manajemen_sistem",
+        "PMS_DB_USER": "postgres"
+      }
+    }
+  ]
+}

@@ -7,9 +7,12 @@ import java.awt.Font;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.Callable;
+import java.util.function.Consumer;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -23,6 +26,10 @@ import javax.swing.JTextField;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 
+import com.pms.model.Entity;
+import com.pms.model.person;
+import com.pms.service.BaseCrudService;
+import com.pms.view.DatabaseTask;
 import com.pms.view.components.DataTable;
 import com.pms.view.components.FormDialog;
 import com.pms.view.components.FormDialog.Field;
@@ -34,17 +41,22 @@ import com.pms.view.components.Ui;
  * Kerangka halaman "daftar data + tambah/ubah/hapus" yang dipakai bersama oleh
  * DokterPanel, RiwayatPasienPanel, JadwalPanel, dan SifDokterPanel.
  *
- * Isi halaman (judul kolom, isian form) ditentukan oleh daftar Field dari kelas turunan.
- * Data disimpan sementara di memori. Untuk menyambungkan ke database, override tiga
- * method onTambah / onUbah / onHapus di kelas turunan, dan panggil setData() untuk
- * mengisi tabel dari database.
+ * Isi halaman ditentukan oleh daftar Field dari kelas turunan.
  */
-public abstract class CrudPanel extends JPanel {
+public abstract class CrudPanel<T extends Entity> extends JPanel {
 
     private static final Locale ID = new Locale("id", "ID");
 
     private final String namaData;
     private final List<Field> fields;
+    private final BaseCrudService<T, ?> service;
+
+    @FunctionalInterface
+    protected interface Options {
+        String[] load() throws java.sql.SQLException;
+    }
+
+    private final Options[] references;
     private final List<String[]> data = new ArrayList<>();
 
     private final DataTable table;
@@ -52,6 +64,9 @@ public abstract class CrudPanel extends JPanel {
     private final JComboBox<String> filter; // null kalau halaman tidak punya filter
     private final int filterColumn;
     private JPanel tambahWrap;
+    private boolean busy;
+    private boolean loaded;
+    private List<Field> formFields;
     private final JLabel lblJumlah = Theme.label(" ", Font.PLAIN, 12, Theme.TEXT_MUTED);
 
     /**
@@ -67,9 +82,13 @@ public abstract class CrudPanel extends JPanel {
      */
     protected CrudPanel(String judul, String keterangan, String namaData, String petunjukCari,
             List<Field> fields, double[] lebarKolom, int kolomStatus,
-            String[] opsiFilter, int kolomFilter) {
+            String[] opsiFilter, int kolomFilter,
+            BaseCrudService<T, ?> service, Options... references) {
         this.namaData = namaData;
         this.fields = fields;
+        this.formFields = fields;
+        this.service = service;
+        this.references = references;
         this.filterColumn = kolomFilter;
 
         setLayout(new BorderLayout(0, 18));
@@ -166,6 +185,7 @@ public abstract class CrudPanel extends JPanel {
                 Font.PLAIN, 12, Theme.TEXT_MUTED), BorderLayout.EAST);
         card.add(footer, BorderLayout.SOUTH);
         add(card, BorderLayout.CENTER);
+        updateActions();
     }
 
     // ------------------------------------------------------------------
@@ -192,25 +212,49 @@ public abstract class CrudPanel extends JPanel {
         return Collections.unmodifiableList(data);
     }
 
-    // ------------------------------------------------------------------
-    // Titik sambung ke database. Isi di kelas turunan.
-    // ------------------------------------------------------------------
-
-    /** Dipanggil setelah pengguna menyimpan data baru. TODO: simpan ke database lewat service. */
-    protected void onTambah(String[] baru) {
+    protected final void setOnOpenDetails(Consumer<String[]> action) {
+        table.setOnOpenDetails(action);
     }
 
-    /** Dipanggil setelah pengguna menyimpan perubahan. TODO: update database lewat service. */
-    protected void onUbah(String[] lama, String[] baru) {
+    public void reload() {
+        if (busy) {
+            return;
+        }
+        busy = true;
+        loaded = false;
+        updateActions();
+        lblJumlah.setText("Memuat data...");
+        DatabaseTask.run(this, () -> {
+            List<Field> inputs = new ArrayList<>(fields);
+            if (service.canWrite()) {
+                for (int index = 0; index < references.length; index++) {
+                    String[] options = references[index].load();
+                    String[] choices = new String[options.length + 1];
+                    choices[0] = "";
+                    System.arraycopy(options, 0, choices, 1, options.length);
+                    inputs.set(index, Field.combo(fields.get(index).label, choices));
+                }
+            }
+            List<String[]> rows = new ArrayList<>();
+            for (T model : service.list()) {
+                rows.add(toRow(model));
+            }
+            return new LoadedPage(rows, inputs);
+        }, page -> {
+            formFields = page.fields;
+            setData(page.rows);
+            loaded = true;
+        }, () -> {
+            busy = false;
+            updateActions();
+            if (!loaded) {
+                lblJumlah.setText("Gagal memuat data. Pilih kembali menu ini untuk mencoba lagi.");
+            }
+        });
     }
 
-    /** Dipanggil setelah pengguna mengonfirmasi hapus. TODO: hapus dari database lewat service. */
-    protected void onHapus(String[] row) {
-    }
-
-    /** Pemeriksaan tambahan sebelum data disimpan. Kembalikan pesan salah, atau null kalau benar. */
-    protected String validasi(String[] row) {
-        return null;
+    private void updateActions() {
+        setReadOnly(busy || !loaded || !service.canWrite());
     }
 
     // ------------------------------------------------------------------
@@ -218,45 +262,97 @@ public abstract class CrudPanel extends JPanel {
     // ------------------------------------------------------------------
 
     private void tambahBaris() {
-        String[] baru = FormDialog.show(this, "Tambah " + namaData, fields, null, this::validasi);
-        if (baru != null) {
-            data.add(baru);
-            onTambah(baru);
-            segarkan();
-        }
+        edit(null);
     }
 
     private void ubahBaris(String[] lama) {
-        String[] baru = FormDialog.show(this, "Ubah " + namaData, fields, lama, this::validasi);
-        if (baru != null) {
-            int index = cariIndex(lama);
-            if (index >= 0) {
-                data.set(index, baru);
-            }
-            onUbah(lama, baru);
-            segarkan();
+        edit(lama);
+    }
+
+    private void edit(String[] oldRow) {
+        if (busy || !loaded || !service.canWrite()) {
+            return;
+        }
+        boolean adding = oldRow == null;
+        List<Field> inputs = adding ? formFields : editFields(new ArrayList<>(formFields), oldRow);
+        String[] values = FormDialog.show(this, (adding ? "Tambah " : "Ubah ") + namaData,
+                inputs, adding ? null : Arrays.copyOf(oldRow, fields.size()), null);
+        if (values != null) {
+            write(() -> {
+                T model = fromForm(adding ? null : rowId(oldRow), values);
+                service.save(model);
+                return null;
+            });
         }
     }
 
     private void hapusBaris(String[] row) {
+        if (busy || !loaded || !service.canWrite()) {
+            return;
+        }
         int pilihan = JOptionPane.showConfirmDialog(this,
                 "Yakin ingin menghapus data \"" + row[0] + "\"?", "Hapus " + namaData,
                 JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
         if (pilihan == JOptionPane.YES_OPTION) {
-            data.remove(cariIndex(row));
-            onHapus(row);
-            segarkan();
+            write(() -> {
+                service.delete(rowId(row));
+                return null;
+            });
         }
     }
 
-    /** Mencari baris yang sama persis (objek yang sama), bukan sekadar isi yang mirip. */
-    private int cariIndex(String[] row) {
-        for (int i = 0; i < data.size(); i++) {
-            if (data.get(i) == row) {
-                return i;
+    protected abstract T fromForm(Integer id, String[] values);
+
+    protected abstract String[] toRow(T model);
+
+    protected static String text(Object value) {
+        return value == null ? "" : value.toString();
+    }
+
+    protected static String optional(String value) {
+        return value.isBlank() ? null : value;
+    }
+
+    protected static String label(person value) {
+        return value == null ? "" : value.getId() + " | " + value.getNama();
+    }
+
+    protected static <P extends person> P reference(String value,
+            java.util.function.BiFunction<Integer, String, P> factory) {
+        int separator = value.indexOf(" | ");
+        if (separator > 0) {
+            try {
+                return factory.apply(Integer.valueOf(value.substring(0, separator)), value.substring(separator + 3));
+            } catch (NumberFormatException ignored) {
+                // Tampilkan pesan yang sama untuk ID yang tidak valid.
             }
         }
-        return -1;
+        throw new IllegalArgumentException("Pilih dokter atau pasien dari daftar.");
+    }
+
+    private int rowId(String[] row) {
+        return Integer.parseInt(row[fields.size()]);
+    }
+
+    private void write(Callable<Void> operation) {
+        busy = true;
+        updateActions();
+        DatabaseTask.run(this, operation, ignored -> { }, () -> {
+            busy = false;
+            if (isDisplayable()) {
+                reload();
+            }
+        });
+    }
+
+    private static final class LoadedPage {
+        private final List<String[]> rows;
+        private final List<Field> fields;
+
+        private LoadedPage(List<String[]> rows, List<Field> fields) {
+            this.rows = rows;
+            this.fields = fields;
+        }
     }
 
     // ------------------------------------------------------------------
@@ -275,12 +371,16 @@ public abstract class CrudPanel extends JPanel {
             if (pilihan != null && !pilihan.equals(row[filterColumn])) {
                 continue;
             }
-            if (!kata.isEmpty() && !String.join(" ", row).toLowerCase(ID).contains(kata)) {
+            if (!kata.isEmpty() && !String.join(" ", Arrays.copyOf(row, fields.size())).toLowerCase(ID).contains(kata)) {
                 continue;
             }
             tampil.add(row);
         }
         table.setRows(tampil);
         lblJumlah.setText("Menampilkan " + tampil.size() + " dari " + data.size() + " data");
+    }
+
+    protected List<Field> editFields(List<Field> fields, String[] row) {
+        return fields;
     }
 }

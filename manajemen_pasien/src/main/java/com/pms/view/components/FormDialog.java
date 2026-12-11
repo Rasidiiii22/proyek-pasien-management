@@ -9,10 +9,10 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.Window;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.function.Function;
@@ -45,19 +45,22 @@ public final class FormDialog {
         TEXT, COMBO, AREA, DATE, DATETIME, TIME, NUMBER
     }
 
-    private static final DateTimeFormatter FORMAT_WAKTU = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
-
     /** Deskripsi satu isian di form. Buat lewat Field.text(...), Field.combo(...), dan seterusnya. */
     public static final class Field {
         public final String label;
         final Type type;
         final String[] options;
-        boolean required = true;
+        final boolean required;
 
         private Field(String label, Type type, String[] options) {
+            this(label, type, options, true);
+        }
+
+        private Field(String label, Type type, String[] options, boolean required) {
             this.label = label;
             this.type = type;
             this.options = options;
+            this.required = required;
         }
 
         public static Field text(String label) {
@@ -70,9 +73,7 @@ public final class FormDialog {
 
         /** Isian teks panjang (beberapa baris). Tidak wajib diisi. */
         public static Field area(String label) {
-            Field f = new Field(label, Type.AREA, null);
-            f.required = false;
-            return f;
+            return new Field(label, Type.AREA, null, false);
         }
 
         /** Tanggal dengan format 2026-12-31. */
@@ -96,8 +97,7 @@ public final class FormDialog {
 
         /** Menjadikan isian ini boleh dikosongkan. */
         public Field optional() {
-            this.required = false;
-            return this;
+            return new Field(label, type, options, false);
         }
 
         String petunjuk() {
@@ -237,6 +237,9 @@ public final class FormDialog {
                 JComboBox<String> combo = Ui.comboBox(f.options);
                 combo.setPreferredSize(new java.awt.Dimension(300, 40));
                 if (nilaiAwal != null && !nilaiAwal.isEmpty()) {
+                    if (!java.util.Arrays.asList(f.options).contains(nilaiAwal)) {
+                        combo.addItem(nilaiAwal);
+                    }
                     combo.setSelectedItem(nilaiAwal);
                 }
                 return combo;
@@ -283,13 +286,13 @@ public final class FormDialog {
                     LocalDate.parse(nilai);
                     break;
                 case DATETIME:
-                    LocalDateTime.parse(nilai, FORMAT_WAKTU);
+                    LocalDateTime.parse(nilai.replace(' ', 'T'));
                     break;
                 case TIME:
                     LocalTime.parse(nilai);
                     break;
                 case NUMBER:
-                    Double.parseDouble(nilai.replace(',', '.'));
+                    new BigDecimal(nilai.replace(',', '.'));
                     break;
                 default:
                     break;
